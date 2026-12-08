@@ -610,6 +610,7 @@ class ChatService:
         user_context: UserContext,
         confirmation: dict[str, Any] | None = None,
         llm_credentials: LLMCredentials | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield one turn's SSE events; an AsyncGenerator, so aclose() can stop it on disconnect."""
         user_message = CONFIRMED_TURN if confirmation else (message or "")
@@ -742,7 +743,10 @@ class ChatService:
                         site_name=user_context.site,
                         bench_url=user_context.frappe_base_url,
                     )
-                    context_preamble = self._system_prompt(context, tools_unavailable_reason)
+                    prompt_context = (
+                        {**(context or {}), "attachments": attachments} if attachments else context
+                    )
+                    context_preamble = self._system_prompt(prompt_context, tools_unavailable_reason)
                     tool_registry = ToolRegistry(tools, self._settings.mcp_tool_timeout_s)
                     tool_invocations = tool_registry.invocations
 

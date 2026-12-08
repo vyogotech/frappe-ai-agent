@@ -81,12 +81,23 @@ Streaming chat endpoint. Returns `text/event-stream`.
 {
   "message": "show me unpaid invoices",
   "session_id": "AI-CHAT-0001",
-  "context": { "doctype": "Customer", "docname": "ACME", "currency": "USD" }
+  "model": "vyogo-coder-25B",
+  "context": { "doctype": "Customer", "docname": "ACME", "currency": "USD" },
+  "attachments": [
+    {
+      "name": "Q3-invoice.pdf",
+      "file_url": "/files/Q3-invoice.pdf",
+      "mime_type": "application/pdf",
+      "size": 42100
+    }
+  ]
 }
 ```
 
-- `message` — required, 1–32 000 chars, non-whitespace.
+- `message` — required (unless sending `confirmation`), 1–32 000 chars, non-whitespace.
 - `session_id` — optional. Omit on the first turn; the agent creates a session and announces its id in the first SSE frame. Pass that id back on subsequent turns to continue the conversation.
+- `model` — optional top-level shorthand for `context.model` (one of the IDs offered by `GET /api/v1/models`; anything else falls back to the configured default model).
+- `attachments` — optional list (up to 10 items) of uploaded file metadata references (`{ name, file_url?, mime_type?, size? }`). Relative and `http(s)` URLs are injected into the turn's prompt context as `# Attached files` while unsafe schemes are dropped.
 - `context` — optional page context. Recognised keys: `doctype`, `docname`, `route`, `model` (one of `GET /api/v1/models`; anything else gets the default model), `today` (the site's date as `YYYY-MM-DD`; without it the agent uses its own server date, which can be a day off the site's time zone), `currency` (three ASCII letters, the shape of an ISO 4217 alpha-3 code; anything else and the answer names no currency). Everything else is ignored.
 
 **Authentication** — must include a Frappe `sid` cookie. Missing or empty cookie → `401`.
@@ -139,7 +150,7 @@ Returns the resolved LLM provider, model, base URL, Ollama context window (`llm_
 
 ## Content blocks
 
-The LLM wraps structured data in `<ai-block type="...">{ JSON }</ai-block>` tags. The block JSON is validated against a Pydantic model, capped at sane size limits, and streamed to the frontend as a single `content_block` event.
+The LLM wraps structured data in `<ai-block type="...">{ JSON }</ai-block>` tags. The block JSON is validated against a Pydantic model, capped at sane size limits, and streamed to the frontend as a single framework-agnostic `content_block` event (rendered by Vue in classic Frappe Desk via `frappe_ai`, or adapted into Google A2UI / React components in `frappe-react-ui`).
 
 | Block | Purpose | Cap |
 | --- | --- | --- |

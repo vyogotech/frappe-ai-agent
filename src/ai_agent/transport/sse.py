@@ -48,11 +48,32 @@ class Confirmation(BaseModel):
         return _capped(v, "confirmation.arguments")
 
 
+class AttachmentRef(BaseModel):
+    """Metadata reference to a file uploaded by the caller (e.g. a Frappe File)."""
+
+    name: str = Field(min_length=1, max_length=255)
+    file_url: str | None = Field(default=None, max_length=512)
+    mime_type: str | None = Field(default=None, max_length=128)
+    size: int | None = Field(default=None, ge=0)
+
+
 class ChatRequest(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=32_000)] | None = None
     session_id: str | None = None
     context: dict[str, Any] = Field(default_factory=dict)
     confirmation: Confirmation | None = None
+    model: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    attachments: list[AttachmentRef] = Field(default_factory=list, max_length=10)
+
+    @field_validator("model")
+    @classmethod
+    def _normalize_model(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("model must not be whitespace-only")
+        return stripped
 
     @field_validator("message")
     @classmethod
@@ -124,15 +145,26 @@ def create_sse_router(
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
 
+        turn_context = (
+            {**body.context, "model": body.model} if body.model is not None else body.context
+        )
+        extra_kwargs: dict[str, Any] = {}
+        if credentials:
+            extra_kwargs["llm_credentials"] = credentials
+        if body.attachments:
+            extra_kwargs["attachments"] = [
+                a.model_dump(exclude_none=True) for a in body.attachments
+            ]
+
         async def event_stream():
             async for event in chat_service.handle_message(
                 message=body.message,
                 session_id=body.session_id,
-                context=body.context,
+                context=turn_context,
                 user_context=user_context,
                 confirmation=body.confirmation.model_dump() if body.confirmation else None,
-                # only when there are some, so a service that predates them still fits
-                **({"llm_credentials": credentials} if credentials else {}),
+                # only when present, so a service that predates them still fits
+                **extra_kwargs,
             ):
                 yield serialize(event)
 

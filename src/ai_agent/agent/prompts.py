@@ -155,10 +155,45 @@ transaction_date, due_date), pick the one that matches the user's intent
 """
 
 
+def _clean_single_line(value: object, max_len: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:max_len]
+
+
+def _format_attachments_section(raw: object) -> str:
+    if not isinstance(raw, list) or not raw:
+        return ""
+    lines: list[str] = []
+    for item in raw[:10]:
+        if not isinstance(item, dict):
+            continue
+        name = _clean_single_line(item.get("name"), 120)
+        if not name:
+            continue
+        details: list[str] = []
+        mime = _clean_single_line(item.get("mime_type"), 80)
+        if mime:
+            details.append(mime)
+        url = _clean_single_line(item.get("file_url"), 240)
+        if url and (url.startswith("/") or url.startswith(("http://", "https://"))):
+            details.append(url)
+        suffix = f" ({', '.join(details)})" if details else ""
+        lines.append(f"- {name}{suffix}")
+    if not lines:
+        return ""
+    return (
+        "\n\n# Attached files\n\n"
+        "The user attached the following file references for this turn:\n"
+        + "\n".join(lines)
+    )
+
+
 def build_system_prompt(context: dict, skills_catalog: str = "") -> str:
     """The context preamble; a currency reaches it only when the caller named one."""
     page_context = "ERPNext (no specific page)"
     currency_line = ""
+    attachments_section = ""
     if context:
         route = context.get("route", "")
         doctype = context.get("doctype")
@@ -172,9 +207,12 @@ def build_system_prompt(context: dict, skills_catalog: str = "") -> str:
         # anything but the shape of an ISO 4217 code is caller text going into the prompt
         if isinstance(code, str) and len(code) == 3 and code.isascii() and code.isalpha():
             currency_line = f"\nCurrency: {code.upper()}"
+        attachments_section = _format_attachments_section(context.get("attachments"))
     prompt = SYSTEM_PROMPT.format(
         today=_today(context), page_context=page_context, currency_line=currency_line
     )
+    if attachments_section:
+        prompt += attachments_section
     if skills_catalog:
         prompt += f"\n\n{skills_catalog}"
     return prompt
