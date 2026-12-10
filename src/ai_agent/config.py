@@ -165,6 +165,9 @@ class Settings(BaseSettings):
     frappe_url: str = "http://localhost:8000"
     frappe_site_routes_file: str = ""
     frappe_site_url_template: str = ""
+    # Comma-separated allowlist of hostnames or `*.domain` wildcards permitted in X-Frappe-Bench-URL.
+    # Empty disables X-Frappe-Bench-URL overrides completely. Link-local/metadata IPs are always blocked.
+    trusted_bench_hosts: str = "*.svc,*.svc.cluster.local,*.vyogo.cloud,*.vyogo.tech"
 
     @field_validator("frappe_site_routes_file")
     @classmethod

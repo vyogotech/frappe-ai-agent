@@ -278,18 +278,29 @@ def test_site_resolver_bench_url_override():
         default_url="http://bench-default:8000",
         url_template="http://bench-{site}.frappe.svc.cluster.local:8000",
     )
-    # Header override takes precedence over both default and template for dynamic cloud sites
+    # Trusted in-cluster and Vyogo Cloud bench URLs take precedence over default and template
     assert (
-        resolver.resolve("tenant-a", bench_url="http://dynamic-bench:8000")
-        == "http://dynamic-bench:8000"
+        resolver.resolve(
+            "tenant-a",
+            bench_url="http://dynamic-bench.bench-v17.svc.cluster.local:8080",
+        )
+        == "http://dynamic-bench.bench-v17.svc.cluster.local:8080"
     )
     assert (
-        resolver.resolve(None, bench_url="http://dynamic-bench:8000") == "http://dynamic-bench:8000"
+        resolver.resolve("tenant-a.vyogo.cloud", bench_url="https://tenant-a.vyogo.cloud")
+        == "https://tenant-a.vyogo.cloud"
+    )
+    assert (
+        resolver.resolve(None, bench_url="http://dynamic-bench.frappe.svc:8000")
+        == "http://dynamic-bench.frappe.svc:8000"
     )
     # Strips trailing slash
     assert (
-        resolver.resolve("tenant-a", bench_url="http://dynamic-bench:8000/")
-        == "http://dynamic-bench:8000"
+        resolver.resolve(
+            "tenant-a",
+            bench_url="http://dynamic-bench.bench-v17.svc.cluster.local:8080/",
+        )
+        == "http://dynamic-bench.bench-v17.svc.cluster.local:8080"
     )
     # When no bench_url, falls back to normal resolution
     assert resolver.resolve("tenant-a") == "http://bench-tenant-a.frappe.svc.cluster.local:8000"
@@ -297,6 +308,56 @@ def test_site_resolver_bench_url_override():
     # Malformed bench_url raises ValueError
     with pytest.raises(ValueError, match="URL must be an absolute http"):
         resolver.resolve("tenant-a", bench_url="not-a-valid-url")
+
+
+def test_site_resolver_blocks_ssrf_and_untrusted_bench_urls():
+    resolver = SiteResolver(
+        default_url="http://bench-default:8000",
+        url_template="http://bench-{site}.frappe.svc.cluster.local:8000",
+    )
+    # Arbitrary external attacker host (auth-bypass / SSRF) is rejected
+    with pytest.raises(ValueError, match="not in trusted_bench_hosts"):
+        resolver.resolve("tenant-a.vyogo.cloud", bench_url="https://evil.attacker.example.com")
+
+    # Cloud metadata & link-local IPs are always blocked even if wildcard/IP attempted
+    for forbidden_url in (
+        "http://169.254.169.254",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.100.100.200",
+        "http://metadata.google.internal",
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://user:pass@bench.frappe.svc.cluster.local:8000",
+        "http://bench.frappe.svc.cluster.local:8000/evil/path",
+    ):
+        with pytest.raises(ValueError):
+            resolver.resolve("tenant-a", bench_url=forbidden_url)
+
+    # Empty allowlist disables X-Frappe-Bench-URL completely
+    strict_resolver = SiteResolver(
+        default_url="http://bench-default:8000",
+        trusted_bench_hosts="",
+    )
+    with pytest.raises(ValueError, match="not in trusted_bench_hosts"):
+        strict_resolver.resolve("tenant-a", bench_url="http://bench.frappe.svc.cluster.local:8000")
+
+
+def test_site_resolver_rejects_malicious_site_names():
+    resolver = SiteResolver(
+        default_url="http://bench-default:8000",
+        url_template="http://{site}.frappe.svc.cluster.local:8000",
+    )
+    for bad_site in (
+        "evil.com:8080/path#",
+        "admin@evil.com",
+        "tenant/../../etc/passwd",
+        "tenant?foo=bar",
+        "tenant#frag",
+        "-leading-hyphen.local",
+        "double..dot.local",
+    ):
+        with pytest.raises(ValueError, match="X-Frappe-Site-Name"):
+            resolver.resolve(bad_site)
 
 
 def test_site_middleware_sets_bench_url_context_and_cleans_up():
@@ -370,7 +431,7 @@ async def test_require_sid_resolves_bench_url_header():
         "headers": [
             (b"cookie", b"sid=valid-sid"),
             (b"x-frappe-site-name", b"site-dynamic"),
-            (b"x-frappe-bench-url", b"http://dynamic-bench:8000/"),
+            (b"x-frappe-bench-url", b"http://dynamic-bench.bench-v17.svc.cluster.local:8080/"),
         ],
         "query_string": b"",
         "app": app,
@@ -383,9 +444,16 @@ async def test_require_sid_resolves_bench_url_header():
         user_ctx = await require_sid(req)
         assert user_ctx.sid == "valid-sid"
         assert user_ctx.site == "site-dynamic"
-        assert user_ctx.bench_url == "http://dynamic-bench:8000/"
-        assert user_ctx.frappe_base_url == "http://dynamic-bench:8000"
-        mock_auth.assert_called_once_with("http://dynamic-bench:8000", "valid-sid", "site-dynamic")
+        assert user_ctx.bench_url == "http://dynamic-bench.bench-v17.svc.cluster.local:8080/"
+        assert (
+            user_ctx.frappe_base_url
+            == "http://dynamic-bench.bench-v17.svc.cluster.local:8080"
+        )
+        mock_auth.assert_called_once_with(
+            "http://dynamic-bench.bench-v17.svc.cluster.local:8080",
+            "valid-sid",
+            "site-dynamic",
+        )
 
 
 @pytest.mark.asyncio

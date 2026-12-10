@@ -103,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         default_url=settings.frappe_url,
         routes_file=settings.frappe_site_routes_file,
         url_template=settings.frappe_site_url_template,
+        trusted_bench_hosts=settings.trusted_bench_hosts,
     )
 
     # Middleware. No CORS layer: every caller is server to server (ADR-023).

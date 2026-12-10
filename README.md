@@ -325,7 +325,7 @@ One agent can serve any number of Frappe sites, on one bench or on several. A si
 
 **How a site finds its bench.** The agent resolves a site's Frappe URL in this order:
 
-1. `X-Frappe-Bench-URL` header — dynamic bench URL passed by the caller (useful for cloud/multi-tenant platforms where benches are dynamically provisioned).
+1. `X-Frappe-Bench-URL` header — dynamic bench URL passed by the caller (useful for cloud/multi-tenant platforms where benches are dynamically provisioned), accepted only when its host matches `AI_AGENT_TRUSTED_BENCH_HOSTS` (defaults to `*.svc,*.svc.cluster.local,*.vyogo.cloud,*.vyogo.tech`; link-local/metadata IPs are always blocked, and setting it empty disables header overrides).
 2. `AI_AGENT_FRAPPE_SITE_ROUTES_FILE` — a YAML file mapping site names to bench URLs. A site missing from the file is refused with `400`, as is a request that names no site. The file is re-read when it changes, so adding a site needs no restart.
 3. `AI_AGENT_FRAPPE_SITE_URL_TEMPLATE` — a URL with a `{site}` placeholder, for platforms whose bench addresses follow a pattern.
 4. `AI_AGENT_FRAPPE_URL` — the single default fallback.
